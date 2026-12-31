@@ -108,7 +108,7 @@ export async function POST(request: Request) {
       }
 
       const product = productDoc.data();
-      if (!product || !product.is_active) {
+      if (!product || product.is_active !== true) {
         return NextResponse.json(
           { error: `${product?.name ?? 'This product'} is unavailable.` },
           { status: 400 }
@@ -134,8 +134,13 @@ export async function POST(request: Request) {
         );
       }
 
-      // Enforce stock only when a stock value is explicitly configured.
-      if (product.stock != null && Number(product.stock) < quantity) {
+      // Reject duplicate product lines even when the client sends two different IDs for one product.
+      if (verifiedItems.some((item) => item.product_id === productDoc.id)) {
+        return NextResponse.json({ error: 'Duplicate cart item. Please refresh your bag.' }, { status: 400 });
+      }
+      // Enforce the configured stock before opening the payment window.
+      const stock = product.stock == null ? null : Number(product.stock);
+      if (stock !== null && (!Number.isInteger(stock) || stock < quantity)) {
         return NextResponse.json(
           { error: `Insufficient stock for ${String(product.name ?? 'this product')}.` },
           { status: 400 }
