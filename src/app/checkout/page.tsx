@@ -4,20 +4,53 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, LockKeyhole, ShoppingBag } from 'lucide-react';
 import { CART_STORAGE_KEY, products } from '@/lib/products';
 
-type CheckoutItem = { id: number; quantity: number };
+type CatalogProduct = (typeof products)[number] & { stock?: number };
 export default function CheckoutPage() {
   const [cart, setCart] = useState<number[]>([]);
-  const [catalog, setCatalog] = useState(products);
+  const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
+  const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [notice, setNotice] = useState('');
   const [form, setForm] = useState({ name: '', email: '', phone: '', address: '', city: '', state: 'Madhya Pradesh', pincode: '' });
-  useEffect(() => { try { setCart(JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || '[]')); } catch { setCart([]); } fetch('/api/products', { cache: 'no-store' }).then(r=>r.json()).then(d=>{ if(Array.isArray(d.products)&&d.products.length) setCatalog(d.products.map((p: Record<string,unknown>)=>({id:Number(p.storefront_id??p.id),name:String(p.name||''),subtitle:String(p.subtitle||p.description||''),price:p.price==null?(products.find((fallback)=>fallback.id===Number(p.storefront_id??p.id))?.price??null):Number(p.price),tag:String(p.tag||''),image:((String(p.image_url||p.image||'').trim().startsWith('https://') || String(p.image_url||p.image||'').trim().startsWith('http://')) ? String(p.image_url||p.image).trim() : (Number(p.storefront_id??p.id) >= 1 && Number(p.storefront_id??p.id) <= 7 ? `/images/combos/combo-${Number(p.storefront_id??p.id)}/image-1.webp` : Number(p.storefront_id??p.id) === 8 ? '/images/combo-gallery/combo-8/01.jpg' : '')),description:String(p.description||'')}))); }).catch(()=>{}); }, []);
+  useEffect(() => {
+    let active = true;
+    try {
+      const stored = JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || '[]');
+      setCart(Array.isArray(stored) ? stored.filter((id) => Number.isInteger(id)) : []);
+    } catch { setCart([]); }
+    fetch('/api/products', { cache: 'no-store' }).then(r => r.json()).then(d => {
+      if (!active) return;
+      if (!d.configured || !Array.isArray(d.products)) { setCatalogStatus('error'); return; }
+      setCatalog(d.products.map((p: Record<string, unknown>) => {
+        const id = Number(p.storefront_id ?? p.id);
+        const fallback = products.find(item => item.id === id);
+        const supplied = String(p.image_url || p.image || '').trim();
+        const price = p.price == null ? fallback?.price ?? null : Number(p.price);
+        return { id, name: String(p.name || ''), subtitle: String(p.subtitle || p.description || ''), price: price !== null && Number.isFinite(price) && price > 0 ? price : null,
+          tag: String(p.tag || ''), image: /^https?:\/\//i.test(supplied) ? supplied : fallback?.image || supplied,
+          description: String(p.description || ''), stock: p.stock == null || !Number.isFinite(Number(p.stock)) ? undefined : Math.max(0, Math.floor(Number(p.stock))) };
+      }));
+      setCatalogStatus('ready');
+    }).catch(() => { if (active) setCatalogStatus('error'); });
+    return () => { active = false; };
+  }, []);
   const lines = useMemo(() => catalog.map(p => ({ ...p, quantity: cart.filter(id => id === p.id).length })).filter(p => p.quantity > 0), [cart, catalog]);
+  const missingItems = cart.some(id => !catalog.some(p => p.id === id));
+  const invalidQuantity = lines.some(p => p.quantity > Math.min(20, p.stock ?? 20));
+  const invalidPrice = lines.some(p => p.price === null);
+  const cartIssue = missingItems ? 'Some products are no longer available. Remove them to continue.' : invalidQuantity ? 'Your bag exceeds available stock or the per-order limit. Return to your bag to adjust quantities.' : invalidPrice ? 'A product price is awaiting confirmation. Please remove it from your bag.' : '';
+  function removeMissing() {
+    const next = cart.filter(id => catalog.some(p => p.id === id));
+    setCart(next);
+    try { localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(next)); } catch {}
+  }
   const subtotal = lines.reduce((sum, p) => sum + (p.price || 0) * p.quantity, 0);
   const shipping = subtotal === 0 || subtotal >= 1999 ? 0 : 49;
   const total = subtotal + shipping;
   function update(key: keyof typeof form, value: string) { setForm(current => ({ ...current, [key]: value })); }
   async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setNotice('Preparing secure checkout…');
+    e.preventDefault();
+    if (catalogStatus !== 'ready' || cartIssue || !lines.length) { setNotice(cartIssue || 'Refresh your bag before checkout.'); return; }
+    setNotice('Preparing secure checkout…');
     try {
       if (lines.some(p => p.price === null || !Number.isFinite(p.price) || p.price <= 0)) throw new Error('A product price is awaiting confirmation. Please remove it from your bag or check back later.');
       const response = await fetch('/api/checkout/create-order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customer: form, paymentMethod: 'prepaid', items: lines.map(p => ({ id: p.id, quantity: p.quantity })) }) });
@@ -59,7 +92,7 @@ export default function CheckoutPage() {
     `}</style>
     <header className="checkout-header"><Link href="/" className="checkout-brand"><img src="/images/fashionyapa-logo.webp" alt="Fashionyapa" /><span>FASHIONYAPA</span></Link><span><LockKeyhole size={15} /> Secure checkout setup</span></header>
     <div className="checkout-wrap"><Link href="/#products" className="checkout-back"><ArrowLeft size={15} /> Continue shopping</Link><div className="checkout-title"><p className="detail-eyebrow">ALMOST YOURS</p><h1>Checkout</h1><p>Share your delivery details and pay securely online.</p></div>
-      {!lines.length ? <div className="checkout-empty"><ShoppingBag size={35} /><h2>Your bag is empty</h2><p>Choose a Viral Combo to get started.</p><Link href="/#products" className="detail-add-button">Explore combos <ArrowRight size={16} /></Link></div> : <div className="checkout-grid">
+      {catalogStatus === 'loading' ? <div className="checkout-empty" role="status"><h2>Loading your bag…</h2></div> : catalogStatus === 'error' ? <div className="checkout-empty" role="alert"><h2>Unable to load your bag</h2><p>Please refresh and try again before paying.</p><Link href="/#products" className="detail-add-button">Return to store</Link></div> : !lines.length ? <div className="checkout-empty"><ShoppingBag size={35} /><h2>Your bag is empty</h2><p>{missingItems ? 'Items in your old bag are no longer available.' : 'Choose a Viral Combo to get started.'}</p>{missingItems && <button type="button" className="detail-add-button" onClick={removeMissing}>Remove unavailable items</button>}<Link href="/#products" className="detail-add-button">Explore combos <ArrowRight size={16} /></Link></div> : <div className="checkout-grid">
         <form className="checkout-form" onSubmit={submit}>
           <section className="checkout-card"><h2>1. Contact & delivery</h2><div className="checkout-fields">
             <label>Full name<input required autoComplete="name" value={form.name} onChange={e => update('name', e.target.value)} placeholder="Name on the delivery" /></label>
@@ -71,7 +104,8 @@ export default function CheckoutPage() {
             <label>PIN code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="postal-code" value={form.pincode} onChange={e => update('pincode', e.target.value.replace(/\D/g, ''))} placeholder="6-digit PIN" /></label>
           </div></section>
           <section className="checkout-card"><h2>2. Payment method</h2><div className="payment-option selected"><span><strong>Pay online (prepaid)</strong><small>Pay the full order amount online using Razorpay.</small></span><b>₹{total.toLocaleString('en-IN')}</b></div><p className="payment-disclaimer">Online payment opens Razorpay securely. Your order is confirmed only after server-side verification.</p></section>
-          <button className="place-order-button" type="submit">Pay ₹{total.toLocaleString('en-IN')} securely <ArrowRight size={17} /></button>
+          {cartIssue && <p className="checkout-notice" role="alert">{cartIssue} {missingItems ? <button type="button" onClick={removeMissing}>Remove unavailable items</button> : <Link href="/#products">Return to bag</Link>}</p>}
+          <button className="place-order-button" type="submit" disabled={!!cartIssue}>Pay ₹{total.toLocaleString('en-IN')} securely <ArrowRight size={17} /></button>
           {notice && <p className="checkout-notice" role="status">{notice}</p>}
         </form>
         <aside className="checkout-summary"><h2>Your order</h2>{lines.map(p => <div className="summary-item" key={p.id}><img src={p.image || `/images/combos/combo-${p.id}/image-1.webp`} alt={p.name} onError={e => { const img = e.currentTarget; img.onerror = null; img.src = `/images/combos/combo-${p.id}/image-1.webp`; }} /><div><strong>{p.name}</strong><small>Qty: {p.quantity}</small><span>{p.price === null ? 'Price pending' : `₹${(p.price * p.quantity).toLocaleString('en-IN')}`}</span></div></div>)}<div className="summary-totals"><p><span>Subtotal</span><b>₹{subtotal.toLocaleString('en-IN')}</b></p><p><span>Shipping</span><b>{shipping ? `₹${shipping}` : 'FREE'}</b></p><p className="summary-grand"><span>Total</span><b>₹{total.toLocaleString('en-IN')}</b></p><p><span>Pay now</span><b>₹{total.toLocaleString('en-IN')}</b></p></div><div className="summary-note">Delivery estimate: 7–10 days<br />Free shipping on orders of ₹1,999 and above.</div></aside>

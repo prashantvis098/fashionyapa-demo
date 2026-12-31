@@ -29,6 +29,8 @@ import {
   PackageSearch,
 } from 'lucide-react';
 
+const WISHLIST_STORAGE_KEY = 'fashionyapa-wishlist-v1';
+const MAX_PER_PRODUCT = 20;
 const instagramUrl = 'https://www.instagram.com/fashionyapa/';
 const reviewsInstagramUrl = 'https://www.instagram.com/realvibereviews/';
 const youtubeUrl = 'https://youtube.com/@fashionyapa4401';
@@ -41,6 +43,7 @@ type Product = {
   price: number | null;
   tag: string;
   image: string;
+  stock?: number;
 };
 
 const initialProducts: Product[] = [
@@ -119,9 +122,11 @@ const initialProducts: Product[] = [
 ];
 
 export default function Home() {
-  const [products, setProducts] = useState<Product[]>(initialProducts);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [cart, setCart] = useState<number[]>([]);
   const [liked, setLiked] = useState<number[]>([]);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -137,6 +142,12 @@ export default function Home() {
     } catch {
       setCart([]);
     }
+    try {
+      const stored = JSON.parse(localStorage.getItem(WISHLIST_STORAGE_KEY) || '[]');
+      if (Array.isArray(stored)) setLiked(stored.filter((id) => Number.isInteger(id)));
+    } catch {
+      setLiked([]);
+    }
     setCartLoaded(true);
   }, []);
 
@@ -146,7 +157,9 @@ export default function Home() {
     fetch('/api/products', { cache: 'no-store' })
       .then((r) => r.json())
       .then((data) => {
-        if (!active || !Array.isArray(data.products) || !data.products.length) {
+        if (!active) return;
+        if (!data.configured || !Array.isArray(data.products)) {
+          setCatalogStatus('error');
           return;
         }
 
@@ -170,7 +183,8 @@ export default function Home() {
               name: String(p.name || ''),
               subtitle: String(p.subtitle || p.description || ''),
               mrp: p.compare_at_price == null ? null : Number(p.compare_at_price),
-              price: p.price == null ? null : Number(p.price),
+              price: p.price == null || !Number.isFinite(Number(p.price)) || Number(p.price) <= 0 ? null : Number(p.price),
+              stock: p.stock == null || !Number.isFinite(Number(p.stock)) ? undefined : Math.max(0, Math.floor(Number(p.stock))),
               tag: String(p.tag || 'VIRAL COMBO'),
               image:
                 apiImage && !isOldBrokenPath
@@ -180,13 +194,10 @@ export default function Home() {
           },
         );
 
-        setProducts(
-          mapped.some((item) => item.id === 8)
-            ? mapped
-            : [...mapped, initialProducts.find((item) => item.id === 8)!],
-        );
+        setProducts(mapped);
+        setCatalogStatus('ready');
       })
-      .catch(() => {});
+      .catch(() => { if (active) setCatalogStatus('error'); });
 
     return () => {
       active = false;
@@ -199,6 +210,10 @@ export default function Home() {
     }
   }, [cart, cartLoaded]);
 
+  useEffect(() => {
+    if (cartLoaded) localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(liked));
+  }, [liked, cartLoaded]);
+
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(''), 2500);
@@ -209,11 +224,13 @@ export default function Home() {
       products.filter((product) =>
         `${product.name} ${product.subtitle}`
           .toLowerCase()
-          .includes(query.toLowerCase()),
+          .includes(query.trim().toLowerCase()),
       ),
     [products, query],
   );
 
+  const wishlistItems = products.filter((product) => liked.includes(product.id));
+  const quantityLimit = (product: Product) => Math.min(MAX_PER_PRODUCT, product.stock ?? MAX_PER_PRODUCT);
   const cartLines = products
     .map((product) => ({
       ...product,
@@ -234,23 +251,14 @@ export default function Home() {
       return;
     }
 
-    setCart((current) => [...current, product.id]);
-
-    try {
-      const stored = JSON.parse(
-        localStorage.getItem(CART_STORAGE_KEY) || '[]',
-      );
-      localStorage.setItem(
-        CART_STORAGE_KEY,
-        JSON.stringify([...stored, product.id]),
-      );
-    } catch {
-      localStorage.setItem(
-        CART_STORAGE_KEY,
-        JSON.stringify([product.id]),
-      );
+    const limit = quantityLimit(product);
+    if (cart.filter((id) => id === product.id).length >= limit) {
+      notify(limit === 0 ? 'This combo is out of stock.' : `Only ${limit} available per order.`);
+      return;
     }
-
+    setCart((current) => current.filter((id) => id === product.id).length < limit
+      ? [...current, product.id]
+      : current);
     notify('Added to your bag!');
   };
 
@@ -266,7 +274,7 @@ export default function Home() {
     <main>
       <div className="promo-bar">
         <span>
-          <Gift size={14} /> Free shipping on orders above ₹1,999
+          <Gift size={14} /> Free shipping on orders of ₹1,999 and above
         </span>
 
         <span className="promo-center">
@@ -330,6 +338,7 @@ export default function Home() {
               className="icon-button search-button"
               aria-label="Search combos"
               onClick={() => {
+                if (searchOpen) setQuery('');
                 setSearchOpen(!searchOpen);
                 document.getElementById('products')?.scrollIntoView({
                   behavior: 'smooth',
@@ -341,24 +350,18 @@ export default function Home() {
 
             <button
               className="icon-button wish-header"
-              aria-label={`${liked.length} wishlist items`}
-              onClick={() =>
-                notify(
-                  liked.length
-                    ? `${liked.length} combos saved to your wishlist`
-                    : 'Tap the heart to save your favourite combos',
-                )
-              }
+              aria-label={`${wishlistItems.length} wishlist items`}
+              onClick={() => { setCartOpen(false); setWishlistOpen(true); }}
             >
               <Heart />
-              <b>{liked.length}</b>
+              <b>{wishlistItems.length}</b>
             </button>
 
             <button
               type="button"
               className="icon-button bag-header"
               aria-label={`${cart.length} items in bag`}
-              onClick={() => setCartOpen(true)}
+              onClick={() => { setWishlistOpen(false); setCartOpen(true); }}
             >
               <ShoppingBag />
               <b>{cart.length}</b>
@@ -434,7 +437,7 @@ export default function Home() {
           <Gift />
           <span>
             <strong>Free Shipping</strong>
-            <small>On orders above ₹1,999</small>
+            <small>On orders of ₹1,999 and above</small>
           </span>
         </div>
 
@@ -468,7 +471,7 @@ export default function Home() {
             </div>
 
             <span className="view-all">
-              8 Curated Combos <Sparkles size={15} />
+              {catalogStatus === 'ready' ? `${products.length} Curated Combos` : 'Curated Combos'} <Sparkles size={15} />
             </span>
           </div>
 
@@ -480,10 +483,12 @@ export default function Home() {
                 autoFocus
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search the 8 beauty combos..."
+                aria-label="Search combos"
+                placeholder="Search all beauty combos..."
               />
 
               <button
+                type="button"
                 className="icon-button"
                 aria-label="Close search"
                 onClick={() => {
@@ -569,9 +574,9 @@ export default function Home() {
                   <button
                     className="combo-action"
                     onClick={() => addToCart(product)}
-                    disabled={product.price === null}
+                    disabled={product.price === null || quantityLimit(product) === 0}
                   >
-                    {product.price === null ? 'Coming Soon' : 'Add to Bag'}
+                    {product.price === null ? 'Coming Soon' : quantityLimit(product) === 0 ? 'Out of Stock' : 'Add to Bag'}
                     <ArrowRight size={15} />
                   </button>
                 </div>
@@ -579,10 +584,10 @@ export default function Home() {
             ))}
           </div>
 
-          {filtered.length === 0 && (
-            <p className="no-results">
-              No matching combos found. Try another search.
-            </p>
+          {catalogStatus === 'loading' && <p className="no-results" role="status">Loading combos…</p>}
+          {catalogStatus === 'error' && <p className="no-results" role="alert">Unable to load combos. Please refresh the page to try again.</p>}
+          {catalogStatus === 'ready' && filtered.length === 0 && (
+            <p className="no-results">{query.trim() ? 'No matching combos found. Try another search.' : 'No combos are currently available.'}</p>
           )}
         </div>
       </section>
@@ -598,7 +603,7 @@ export default function Home() {
           </h2>
 
           <p className="love-intro">
-            Explore eight handpicked makeup and body-care combos from
+            Explore handpicked makeup and body-care combos from
             Fashionyapa. Find the collection that fits your routine and your
             personal style.
           </p>
@@ -827,7 +832,7 @@ export default function Home() {
           </h2>
 
           <p>
-            Eight beauty and body-care combos, curated for your everyday
+            Beauty and body-care combos, curated for your everyday
             favourites.
           </p>
 
@@ -988,6 +993,36 @@ export default function Home() {
         <span className="made-by-tag">Digital Growth Partner</span>
       </div>
 
+      {wishlistOpen && (
+        <div className="drawer-backdrop" onClick={() => setWishlistOpen(false)}>
+          <aside className="cart-drawer" role="dialog" aria-modal="true" aria-label="Wishlist" onClick={(event) => event.stopPropagation()}>
+            <div className="drawer-heading">
+              <div><span className="eyebrow">YOUR BEAUTY PICKS</span><h2>Your Wishlist <span>({wishlistItems.length})</span></h2></div>
+              <button className="icon-button" type="button" aria-label="Close wishlist" onClick={() => setWishlistOpen(false)}><X /></button>
+            </div>
+            {wishlistItems.length ? (
+              <div className="cart-items">
+                {wishlistItems.map((product) => (
+                  <div className="cart-line" key={product.id}>
+                    <img src={product.image} alt={product.name} />
+                    <div className="cart-line-info">
+                      <strong><Link href={`/product/${product.id}`}>{product.name}</Link></strong>
+                      <span>{product.price === null ? 'Price to be confirmed' : `₹${product.price.toLocaleString('en-IN')}`}</span>
+                      <div className="quantity-control">
+                        <button type="button" className="remove-line" aria-label={`Remove ${product.name} from wishlist`} onClick={() => toggleLike(product.id)}>Remove</button>
+                      </div>
+                      <button type="button" className="combo-action" disabled={product.price === null || quantityLimit(product) === 0} onClick={() => addToCart(product)}>{quantityLimit(product) === 0 ? 'Out of Stock' : product.price === null ? 'Coming Soon' : 'Add to Bag'} <ArrowRight size={15} /></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-bag"><div><Heart size={35} /></div><h3>Your wishlist is empty</h3><p>Tap a heart on any combo to save it here.</p><button className="primary-cta" type="button" onClick={() => { setWishlistOpen(false); document.getElementById('products')?.scrollIntoView({ behavior: 'smooth' }); }}>Explore Combos <ArrowRight size={16} /></button></div>
+            )}
+          </aside>
+        </div>
+      )}
+
       {cartOpen && (
         <div
           className="drawer-backdrop"
@@ -1133,8 +1168,7 @@ export default function Home() {
                   </Link>
 
                   <small>
-                    Secure payment and order confirmation will be enabled
-                    before launch.
+                    Full prepaid online payment at secure checkout.
                   </small>
                 </div>
               </>
@@ -1147,7 +1181,7 @@ export default function Home() {
                 <h3>Your bag is waiting for something lovely</h3>
 
                 <p>
-                  Explore all eight combos and pick your favourites.
+                  Explore our combos and pick your favourites.
                 </p>
 
                 <button

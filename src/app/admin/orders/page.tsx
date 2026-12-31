@@ -79,6 +79,15 @@ const statuses = [
   "payment_pending",
 ];
 
+function paymentGroup(order: Order): string {
+  const payment = String(order.payment_status || '').toLowerCase();
+  const status = String(order.status || '').toLowerCase();
+  if (['cancelled', 'refunded'].includes(status) || payment === 'refunded') return 'closed';
+  if (['paid', 'advance_paid'].includes(payment)) return 'verified';
+  if (payment.includes('failed') || status.includes('failed')) return 'failed';
+  return 'pending';
+}
+
 const money = (amount: number) =>
   `₹${Math.round(amount || 0).toLocaleString("en-IN")}`;
 
@@ -116,6 +125,7 @@ export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [paymentFilter, setPaymentFilter] = useState('all');
   const [saving, setSaving] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [paymentIds, setPaymentIds] = useState<
@@ -315,6 +325,9 @@ export default function AdminOrdersPage() {
     );
   }
 
+  const visibleOrders = orders.filter((order) => paymentFilter === 'all' || paymentGroup(order) === paymentFilter);
+  const paymentCount = (group: string) => orders.filter((order) => paymentGroup(order) === group).length;
+
   return (
     <main className="admin-main">
       {/* HEADER */}
@@ -348,12 +361,11 @@ export default function AdminOrdersPage() {
         <div className="admin-topline">
           <div>
             <h2>
-              Recent orders ({orders.length})
+              Recent orders ({visibleOrders.length} of {orders.length})
             </h2>
 
             <p className="admin-muted">
-              Click any order to view complete
-              details.
+              Click any order to view complete details. Pending and failed payments remain separate from verified orders.
             </p>
           </div>
 
@@ -368,6 +380,17 @@ export default function AdminOrdersPage() {
           >
             Refresh
           </button>
+        </div>
+
+        <div style={{display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', margin: '16px 0'}}>
+          <label htmlFor="payment-filter">Filter payment status</label>
+          <select id="payment-filter" value={paymentFilter} onChange={(event) => setPaymentFilter(event.target.value)} className="admin-secondary">
+            <option value="all">All ({orders.length})</option>
+            <option value="verified">Verified ({paymentCount('verified')})</option>
+            <option value="pending">Pending ({paymentCount('pending')})</option>
+            <option value="failed">Failed ({paymentCount('failed')})</option>
+            <option value="closed">Cancelled / Refunded ({paymentCount('closed')})</option>
+          </select>
         </div>
 
         {error && (
@@ -386,9 +409,9 @@ export default function AdminOrdersPage() {
           <p className="admin-muted">
             Loading orders…
           </p>
-        ) : orders.length === 0 ? (
+        ) : visibleOrders.length === 0 ? (
           <p className="admin-empty">
-            No orders found.
+            No orders match this filter.
           </p>
         ) : (
           <div className="admin-table-wrap">
@@ -430,7 +453,7 @@ export default function AdminOrdersPage() {
               </thead>
 
               <tbody>
-                {orders.map((order) => (
+                {visibleOrders.map((order) => (
                   <tr key={order.id}>
                     {/* ORDER / CUSTOMER */}
                     <td>
@@ -613,7 +636,7 @@ export default function AdminOrdersPage() {
                           )
                         }
                       >
-                        {statuses.map(
+                        {(statuses.includes(order.status) ? statuses : [order.status, ...statuses]).map(
                           (status) => (
                             <option
                               key={
