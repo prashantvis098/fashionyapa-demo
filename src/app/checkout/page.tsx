@@ -35,7 +35,7 @@ export default function CheckoutPage() {
             subtotal,
             shipping,
             total: data.total,
-            advance: verified.amountPaid,
+            amountPaid: verified.amountPaid,
             confirmedAt: new Date().toISOString()
           };
           sessionStorage.setItem('fashionyapa_order_confirmation', JSON.stringify(confirmation));
