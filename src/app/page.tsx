@@ -554,8 +554,6 @@ export default function Home() {
                     View details <ArrowRight size={13} />
                   </Link>
 
-                  <p className="combo-subtitle">{product.subtitle}</p>
-
                   <div className="price-row">
                     {product.price !== null ? (
                       <strong className="selling-price">
