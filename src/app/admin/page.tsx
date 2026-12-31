@@ -110,8 +110,8 @@ export default async function AdminDashboard() {
     (o) => status(o) === 'cancelled'
   ).length;
 
-  const codOrders = orders.filter((o) =>
-    String(o.payment_method || '').toLowerCase().includes('cod')
+  const prepaidOrders = orders.filter((o) =>
+    String(o.payment_method || '').toLowerCase() === 'prepaid'
   ).length;
 
   const pendingPayments = orders.filter((o) =>
@@ -133,7 +133,7 @@ export default async function AdminDashboard() {
     ['Processing', processing, 'Being prepared'],
     ['Shipped', shipped, 'Dispatched orders'],
     ['Delivered', delivered, 'Successfully delivered'],
-    ['COD orders', codOrders, 'Cash on delivery'],
+    ['Prepaid orders', prepaidOrders, 'Full online payment method'],
   ];
 
   return (
@@ -211,8 +211,8 @@ export default async function AdminDashboard() {
           </div>
 
           <div className="admin-stat">
-            <span>COD orders</span>
-            <strong>{codOrders}</strong>
+            <span>Prepaid orders</span>
+            <strong>{prepaidOrders}</strong>
           </div>
 
           <div className="admin-stat">

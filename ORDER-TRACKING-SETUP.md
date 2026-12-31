@@ -9,7 +9,7 @@
 ## Deploy
 1. Merge these files into the existing `fashionyapa-demo` project; do not replace the whole project with this patch.
 2. Ensure `FIREBASE_SERVICE_ACCOUNT_JSON` is configured in the server environment.
-3. Deploy to a preview first and test a COD order and a prepaid order.
+3. Deploy to a preview first and test a prepaid order and verify that historical COD orders still display correctly.
 4. In admin, add courier, AWB and HTTPS tracking URL, then set status to `shipped`.
 
 ## Notifications

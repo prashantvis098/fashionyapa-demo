@@ -20,7 +20,8 @@ type ConfirmationData = {
   subtotal: number;
   shipping: number;
   total: number;
-  advance: number;
+  amountPaid?: number;
+  advance?: number; // Backward compatibility with historical confirmations.
   confirmedAt?: string;
 };
 
@@ -46,6 +47,7 @@ export default function OrderConfirmationPage() {
   }, []);
 
   const isCod = order?.paymentMethod === 'cod';
+  const paidAmount = order?.amountPaid ?? order?.advance ?? 0;
 
   return (
     <main className="fy-confirm-page">
@@ -95,10 +97,10 @@ export default function OrderConfirmationPage() {
                 <p><span>Subtotal</span><b>{money(order.subtotal)}</b></p>
                 <p><span>Shipping</span><b>{order.shipping ? money(order.shipping) : 'FREE'}</b></p>
                 <p className="fy-confirm-total"><span>Order total</span><b>{money(order.total)}</b></p>
-                <p><span>{isCod ? 'Paid online (COD advance)' : 'Paid online'}</span><b>{money(order.advance)}</b></p>
-                {isCod && <p><span>Due at delivery</span><b>{money(Math.max(0, order.total - order.advance))}</b></p>}
+                <p><span>{isCod ? 'Paid online (previous COD order)' : 'Paid online (prepaid)'}</span><b>{money(paidAmount)}</b></p>
+                {isCod && <p><span>Due at delivery</span><b>{money(Math.max(0, order.total - paidAmount))}</b></p>}
               </div>
-              <div className="fy-confirm-payment"><Check size={16} /> {isCod ? 'COD advance payment verified' : 'Online payment verified'}</div>
+              <div className="fy-confirm-payment"><Check size={16} /> {isCod ? 'Previous COD payment verified' : 'Full prepaid payment verified'}</div>
             </section>
 
             <aside className="fy-confirm-side">
