@@ -33,6 +33,9 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
+    if (body?.paymentMethod !== 'prepaid') {
+      return NextResponse.json({ error: 'Only full prepaid online payment is available.' }, { status: 400 });
+    }
     const customer = body?.customer as CheckoutCustomer | undefined;
     const items = body?.items as CheckoutLine[] | undefined;
 
@@ -159,8 +162,8 @@ export async function POST(request: Request) {
 
     const shipping = subtotal >= 1999 ? 0 : 49;
     const total = subtotal + shipping;
-    const method = body.paymentMethod === 'cod' ? 'cod' : 'prepaid';
-    const amountDueNow = method === 'cod' ? Math.min(150, total) : total;
+    const method = 'prepaid';
+    const amountDueNow = total;
 
     if (amountDueNow <= 0) {
       return NextResponse.json({ error: 'The order total must be greater than zero.' }, { status: 400 });
