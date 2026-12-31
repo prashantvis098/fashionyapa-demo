@@ -24,8 +24,7 @@ export default async function ProductDetailPage({
   const { id } = params;
   const productId = Number(id);
 
-  let product: ((typeof products)[number] & { images?: string[] }) | undefined =
-    products.find((item) => item.id === productId);
+  let product: ((typeof products)[number] & { images?: string[]; stock?: number }) | undefined;
 
   try {
     const db = adminDb();
@@ -47,7 +46,7 @@ export default async function ProductDetailPage({
     if (match?.exists) {
       const data = match.data();
 
-      if (data?.is_active) {
+      if (data?.is_active === true) {
         const fallbackProduct = products.find(
           (item) => item.id === Number(data.storefront_id || id),
         );
@@ -60,6 +59,7 @@ export default async function ProductDetailPage({
             data.price == null
               ? (fallbackProduct?.price ?? null)
               : Number(data.price),
+          stock: data.stock == null || !Number.isFinite(Number(data.stock)) ? undefined : Math.max(0, Math.floor(Number(data.stock))),
           tag: String(data.tag || 'VIRAL COMBO'),
           image: String(data.image_url || data.image || ''),
           images: Array.isArray(data.images) ? data.images : [],
@@ -76,6 +76,11 @@ export default async function ProductDetailPage({
   if (!product) {
     notFound();
   }
+
+  const hasPrice = typeof product.price === 'number' && Number.isFinite(product.price) && product.price > 0;
+  const removeStalePriceNote = (text: string) => hasPrice ? text.replace(/Final selling price awaiting confirmation\.?/gi, '').trim() : text;
+  const description = removeStalePriceNote(product.description || '');
+  const subtitle = removeStalePriceNote(product.subtitle || '');
 
   // Keep the legacy image fallback and include uploaded gallery photos.
   const fallbackImage =
@@ -153,19 +158,17 @@ export default async function ProductDetailPage({
 
           <h1>{product.name}</h1>
 
-          {product.subtitle && product.subtitle !== product.description && (
-            <p className="detail-subtitle">{product.subtitle}</p>
+          {subtitle && subtitle !== description && (
+            <p className="detail-subtitle">{subtitle}</p>
           )}
 
           <div className="detail-price">
-            {product.price === null
+            {!hasPrice
               ? 'Price to be confirmed'
-              : `₹${product.price.toLocaleString('en-IN')}`}
+              : `₹${product.price!.toLocaleString('en-IN')}`}
           </div>
 
-          <p className="detail-description" style={{ whiteSpace: "pre-line" }}>
-            {product.description}
-          </p>
+          {description && <p className="detail-description" style={{ whiteSpace: "pre-line" }}>{description}</p>}
 
           <ul className="detail-points">
             <li>
@@ -186,10 +189,11 @@ export default async function ProductDetailPage({
 
           <AddToCartButton
             productId={product.id}
-            disabled={product.price === null}
+            disabled={!hasPrice}
+            stock={product.stock}
           />
 
-          {product.price === null && (
+          {!hasPrice && (
             <p className="detail-pending">
               We’ll enable ordering once the selling price is confirmed.
             </p>
