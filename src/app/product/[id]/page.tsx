@@ -11,6 +11,7 @@ import {
 
 import { products } from '@/lib/products';
 import AddToCartButton from './product-actions';
+import ProductGallery from './product-gallery';
 import { adminDb } from '@/lib/firebase/admin';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +24,8 @@ export default async function ProductDetailPage({
   const { id } = params;
   const productId = Number(id);
 
-  let product = products.find((item) => item.id === productId);
+  let product: ((typeof products)[number] & { images?: string[] }) | undefined =
+    products.find((item) => item.id === productId);
 
   try {
     const db = adminDb();
@@ -75,7 +77,7 @@ export default async function ProductDetailPage({
     notFound();
   }
 
-  // Only one main product image
+  // Keep the legacy image fallback and include uploaded gallery photos.
   const fallbackImage =
     productId === 8
       ? '/images/combos/combo-8/image-3.webp'
@@ -90,6 +92,11 @@ export default async function ProductDetailPage({
     savedImage && !isOldBrokenPath
       ? savedImage
       : fallbackImage;
+
+  const galleryImages = Array.from(new Set([mainImage, ...(product.images || [])]
+    .filter((image): image is string => typeof image === "string" && image.trim().length > 0)
+    .map((image) => image.trim())
+    .filter((image) => !/^\/images\/combos\/combo-\d+\.png$/i.test(image))));
 
   return (
     <main className="detail-page">
@@ -106,7 +113,9 @@ export default async function ProductDetailPage({
       </div>
 
       <div className="detail-layout">
-        {/* Single Main Product Image */}
+        {galleryImages.length > 1 ? (
+          <ProductGallery images={galleryImages} name={product.name} />
+        ) : (
         <div
           className="product-gallery"
           style={{
@@ -135,6 +144,7 @@ export default async function ProductDetailPage({
             />
           </div>
         </div>
+        )}
 
         <div className="detail-copy">
           <p className="detail-eyebrow">
@@ -143,9 +153,9 @@ export default async function ProductDetailPage({
 
           <h1>{product.name}</h1>
 
-          <p className="detail-subtitle">
-            {product.subtitle}
-          </p>
+          {product.subtitle && product.subtitle !== product.description && (
+            <p className="detail-subtitle">{product.subtitle}</p>
+          )}
 
           <div className="detail-price">
             {product.price === null
@@ -153,7 +163,7 @@ export default async function ProductDetailPage({
               : `₹${product.price.toLocaleString('en-IN')}`}
           </div>
 
-          <p className="detail-description">
+          <p className="detail-description" style={{ whiteSpace: "pre-line" }}>
             {product.description}
           </p>
 
