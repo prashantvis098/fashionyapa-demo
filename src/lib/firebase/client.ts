@@ -10,5 +10,9 @@ const config = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 export const firebaseConfigured = Boolean(config.apiKey && config.projectId && config.appId);
-export const firebaseApp = getApps().length ? getApp() : initializeApp(config);
-export const firebaseAuth = getAuth(firebaseApp);
+// Preview builds may intentionally omit Firebase credentials. Do not initialise
+// authentication until the required configuration is available.
+export const firebaseApp = firebaseConfigured
+  ? (getApps().length ? getApp() : initializeApp(config))
+  : null;
+export const firebaseAuth = firebaseApp ? getAuth(firebaseApp) : null;
