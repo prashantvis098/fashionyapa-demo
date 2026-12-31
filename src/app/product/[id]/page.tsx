@@ -170,7 +170,7 @@ export default async function ProductDetailPage({
 
             <li>
               <ShieldCheck size={17} />
-              COD option with ₹150 advance payment
+              Secure full prepaid online payment
             </li>
           </ul>
 
