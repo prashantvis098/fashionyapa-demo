@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { firebaseAuth } from '@/lib/firebase/client';
 
 async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
+  if (!firebaseAuth) throw new Error("Firebase authentication is not configured in this environment.");
   const user = firebaseAuth.currentUser;
   const token = user ? await user.getIdToken() : null;
 

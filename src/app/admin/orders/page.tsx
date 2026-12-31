@@ -8,6 +8,7 @@ async function apiFetch(
   input: RequestInfo | URL,
   init: RequestInit = {}
 ) {
+  if (!firebaseAuth) throw new Error("Firebase authentication is not configured in this environment.");
   const token = await firebaseAuth.currentUser?.getIdToken();
 
   return fetch(input, {
