@@ -274,7 +274,7 @@ export default function Home() {
         </span>
 
         <span>
-          <Truck size={15} /> COD Available (₹150 Advance)
+          <Truck size={15} /> Secure Online Payment
         </span>
       </div>
 
@@ -443,8 +443,8 @@ export default function Home() {
         <div className="benefit">
           <ShieldCheck />
           <span>
-            <strong>COD Available</strong>
-            <small>₹150 advance payment</small>
+            <strong>Secure Payments</strong>
+            <small>100% prepaid online</small>
           </span>
         </div>
 
@@ -665,11 +665,10 @@ export default function Home() {
 
             <details>
               <summary>
-                Is cash on delivery available? <span>+</span>
+                Which payment methods are available? <span>+</span>
               </summary>
               <p>
-                COD requires a ₹150 advance payment. The live payment and
-                checkout flow still needs to be configured.
+                Orders are prepaid only. Pay the full order amount securely online through Razorpay at checkout.
               </p>
             </details>
 
