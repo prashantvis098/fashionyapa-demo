@@ -82,6 +82,13 @@ const statuses = [
 const money = (amount: number) =>
   `₹${Math.round(amount || 0).toLocaleString("en-IN")}`;
 
+function paymentMethodLabel(method?: string) {
+  const value = String(method || "").trim();
+  if (value.toLowerCase() === "prepaid") return "Prepaid";
+  if (value.toLowerCase() === "cod") return "Legacy COD";
+  return value || "—";
+}
+
 /* =========================================================
    PRODUCT IMAGE FALLBACK
    ========================================================= */
@@ -568,8 +575,7 @@ export default function AdminOrdersPage() {
                     {/* PAYMENT */}
                     <td>
                       <span className="payment-method">
-                        {order.payment_method ||
-                          "—"}
+                        {paymentMethodLabel(order.payment_method)}
                       </span>
 
                       <br />
@@ -1232,8 +1238,7 @@ export default function AdminOrdersPage() {
 
                     <b>
                       {
-                        selectedOrder.payment_method ||
-                        "—"
+                        paymentMethodLabel(selectedOrder.payment_method)
                       }
                     </b>
                   </div>
