@@ -412,6 +412,8 @@ export default function Home() {
           <img
             src="/images/fashionyapa.webp"
             alt="Fashionyapa Viral Combos — beauty essentials banner"
+            fetchPriority="high"
+            loading="eager"
           />
         </div>
 
@@ -508,6 +510,8 @@ export default function Home() {
                   <img
                     src={product.image}
                     alt={product.name}
+                    loading="lazy"
+                    decoding="async"
                     onError={(event) => {
                       const image = event.currentTarget;
                       const fallbackImage = initialProducts.find(
@@ -1004,7 +1008,7 @@ export default function Home() {
               <div className="cart-items">
                 {wishlistItems.map((product) => (
                   <div className="cart-line" key={product.id}>
-                    <img src={product.image} alt={product.name} />
+                    <img src={product.image} alt={product.name} loading="lazy" decoding="async" />
                     <div className="cart-line-info">
                       <strong><Link href={`/product/${product.id}`}>{product.name}</Link></strong>
                       <span>{product.price === null ? 'Price to be confirmed' : `₹${product.price.toLocaleString('en-IN')}`}</span>
@@ -1060,6 +1064,8 @@ export default function Home() {
                       <img
                         src={product.image}
                         alt={product.name}
+                        loading="lazy"
+                        decoding="async"
                         onError={(event) => {
                           const image = event.currentTarget;
                           const fallbackImage = initialProducts.find(
