@@ -53,6 +53,7 @@ export default function AdminProductsPage() {
   const [images, setImages] = useState<string[]>([]);
   const [removedImages, setRemovedImages] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
+  const [originalStock, setOriginalStock] = useState(0);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -88,6 +89,7 @@ export default function AdminProductsPage() {
 
   function startEdit(product: Product) {
     setEditing(String(product.id));
+    setOriginalStock(Number(product.stock ?? 0));
     setForm({
       name: product.name || '',
       category: product.category || 'Viral Combos',
@@ -262,15 +264,16 @@ export default function AdminProductsPage() {
         ? `/api/admin/products/${encodeURIComponent(editing)}`
         : '/api/admin/products';
 
+      const { stock: _formStock, ...fields } = form;
       const response = await apiFetch(url, {
         method: editing ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...form,
+          ...fields,
           price: price === null ? '' : String(price),
           compare_at_price:
             compareAtPrice === null ? '' : String(compareAtPrice),
-          stock,
+          ...(editing ? (stock === originalStock ? {} : { stock, expectedStock: originalStock }) : { stock }),
           images,
           image_url: images[0],
         }),
@@ -306,7 +309,7 @@ export default function AdminProductsPage() {
   }
 
   async function remove(id: string) {
-    if (!window.confirm('Delete this product? This cannot be undone.')) return;
+    if (!window.confirm('Archive this product? It will be hidden from the storefront and can be reactivated later.')) return;
 
     setError('');
     setMessage('');
@@ -319,15 +322,15 @@ export default function AdminProductsPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        setError(data.error || `Could not delete product (${response.status}).`);
+        setError(data.error || `Could not archive product (${response.status}).`);
         return;
       }
 
       if (editing === id) reset();
-      setMessage('Product deleted successfully.');
+      setMessage('Product archived successfully. Reactivate it by editing product visibility.');
       await load();
     } catch {
-      setError('Network error while deleting product.');
+      setError('Network error while archiving product.');
     }
   }
 
@@ -695,7 +698,7 @@ export default function AdminProductsPage() {
                             className="admin-danger"
                             onClick={() => void remove(product.id)}
                           >
-                            Delete
+                            Archive
                           </button>
                         </div>
                       </td>
