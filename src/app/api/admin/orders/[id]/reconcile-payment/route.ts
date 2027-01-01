@@ -2,12 +2,13 @@ import { NextResponse } from 'next/server';
 import Razorpay from 'razorpay';
 import { adminDb } from '@/lib/firebase/admin';
 import { requireAdmin } from '@/lib/firebase/admin-auth';
+import { finalizeCapturedPayment } from '@/lib/payment-safety';
 
 type Body = { paymentId?: string };
 
 export async function POST(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const auth = await requireAdmin(request);
   if (!auth.ok) {
@@ -31,7 +32,7 @@ export async function POST(
     }
 
     const db = adminDb();
-    const orderRef = db.collection('orders').doc(params.id);
+    const orderRef = db.collection('orders').doc((await params).id);
     const orderSnap = await orderRef.get();
     if (!orderSnap.exists) {
       return NextResponse.json({ error: 'Fashionyapa order not found.' }, { status: 404 });
@@ -57,17 +58,7 @@ export async function POST(
       );
     }
 
-    const notes = (payment.notes ?? {}) as Record<string, string>;
-    if (
-      String(notes.fashionyapa_order_id ?? '') !== params.id ||
-      String(notes.order_number ?? '') !== String(order.order_number ?? '')
-    ) {
-      return NextResponse.json(
-        { error: 'Razorpay notes do not match this Fashionyapa order. No changes made.' },
-        { status: 409 }
-      );
-    }
-
+    // Payment notes are optional; the trusted gateway order ID, currency and amount must match.
     const expectedPaise = Math.round(Number(order.amount_due_now ?? order.total_amount) * 100);
     if (!Number.isFinite(expectedPaise) || Number(payment.amount) !== expectedPaise) {
       return NextResponse.json(
@@ -76,46 +67,15 @@ export async function POST(
       );
     }
 
-    const paidAmount = Number(payment.amount) / 100;
-    const now = new Date().toISOString();
-
-    const result = await db.runTransaction(async (tx) => {
-      const fresh = await tx.get(orderRef);
-      if (!fresh.exists) throw new Error('Fashionyapa order disappeared during reconciliation.');
-      const current = fresh.data()!;
-
-      if (current.razorpay_order_id !== payment.order_id) {
-        throw new Error('Order changed during reconciliation. Refresh and try again.');
-      }
-
-      if (current.payment_status === 'paid' || current.payment_status === 'advance_paid') {
-        if (String(current.razorpay_payment_id ?? '') === paymentId) {
-          return { alreadyReconciled: true, amountPaid: Number(current.amount_paid ?? paidAmount) };
-        }
-        throw new Error('This order is already marked paid with a different payment. Manual review is required.');
-      }
-
-      tx.update(orderRef, {
-        razorpay_payment_id: paymentId,
-        payment_status: current.payment_method === 'cod' ? 'advance_paid' : 'paid',
-        amount_paid: paidAmount,
-        amount_due: Math.max(0, Number(current.total_amount ?? paidAmount) - paidAmount),
-        ...(current.status === 'payment_pending' ? { status: 'confirmed' } : {}),
-        paid_at: now,
-        payment_reconciled_at: now,
-        payment_reconciled_by: auth.uid,
-        updated_at: now,
-      });
-
-      return { alreadyReconciled: false, amountPaid: paidAmount };
-    });
+    const result = await finalizeCapturedPayment((await params).id, payment, auth.uid);
 
     return NextResponse.json({
       success: true,
       alreadyReconciled: result.alreadyReconciled,
       orderNumber: String(order.order_number ?? ''),
-      paymentStatus: order.payment_method === 'cod' ? 'advance_paid' : 'paid',
+      paymentStatus: result.paymentStatus,
       amountPaid: result.amountPaid,
+      status: result.status,
     });
   } catch (error) {
     console.error('Admin Razorpay payment reconciliation failed:', error);

@@ -22,3 +22,18 @@ export const products: Product[] = [
 ];
 
 export const CART_STORAGE_KEY = 'fashionyapa-cart-v1';
+
+// Only used on the server in an explicitly read-only Vercel preview.
+// Production credentials are never copied into the preview environment.
+export async function getPreviewCatalogue() {
+  const response = await fetch('https://www.fashionyapa.com/api/products', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error('Public catalogue is unavailable.');
+  const json = await response.json();
+  if (!Array.isArray(json.products) || !json.configured) throw new Error('Public catalogue is unavailable.');
+  return json.products.map((data: Record<string, unknown>) => {
+    const id = Number(data.storefront_id ?? data.id);
+    const safeImage = (value: unknown): value is string => typeof value === 'string' && (value.startsWith('https://') || value.startsWith('/images/'));
+    const image = [data.image_url, data.image].find(safeImage) || '';
+    return { id, storefront_id: id, name: String(data.name || ''), slug: String(data.slug || ''), subtitle: String(data.subtitle || ''), description: String(data.description || ''), tag: String(data.tag || 'VIRAL COMBO'), category: String(data.category || ''), price: data.price == null || !Number.isFinite(Number(data.price)) ? null : Number(data.price), compare_at_price: data.compare_at_price == null ? null : Number(data.compare_at_price), stock: Number.isFinite(Number(data.stock)) ? Math.max(0, Math.floor(Number(data.stock))) : 0, image, image_url: image, images: Array.isArray(data.images) ? data.images.filter(safeImage) : image ? [image] : [] };
+  }).filter((item: { id: number; name: string }) => Number.isSafeInteger(item.id) && item.id > 0 && item.name);
+}

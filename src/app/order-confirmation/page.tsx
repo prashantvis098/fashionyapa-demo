@@ -30,20 +30,43 @@ const money = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
 export default function OrderConfirmationPage() {
   const [order, setOrder] = useState<ConfirmationData | null>(null);
   const [orderNumber, setOrderNumber] = useState('');
+  const [verification, setVerification] = useState<'checking' | 'confirmed' | 'review' | 'unverified'>('checking');
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const requestedOrder = params.get('order') || '';
-    setOrderNumber(requestedOrder);
-
-    try {
-      const raw = sessionStorage.getItem('fashionyapa_order_confirmation');
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as ConfirmationData;
-      if (requestedOrder && parsed.orderNumber === requestedOrder) setOrder(parsed);
-    } catch {
-      // Keep the page useful even if this browser session has no saved summary.
-    }
+    let cancelled = false;
+    const verify = async () => {
+      try {
+        const requestedOrder = new URLSearchParams(window.location.search).get('order') || '';
+        setOrderNumber(requestedOrder);
+        const raw = sessionStorage.getItem('fashionyapa_order_confirmation');
+        const parsed = raw ? JSON.parse(raw) as ConfirmationData : null;
+        if (!requestedOrder || !parsed || parsed.orderNumber !== requestedOrder || !parsed.customer?.phone) {
+          if (!cancelled) setVerification('unverified');
+          return;
+        }
+        const response = await fetch('/api/orders/lookup', {
+          method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderNumber: requestedOrder, phone: parsed.customer.phone }),
+        });
+        const data = await response.json();
+        const serverOrder = data.order;
+        if (cancelled) return;
+        if (!response.ok || serverOrder?.orderNumber !== requestedOrder || !['paid', 'advance_paid'].includes(serverOrder?.paymentStatus)) {
+          setVerification('unverified');
+          return;
+        }
+        if (!['confirmed', 'processing', 'shipped', 'delivered'].includes(serverOrder.status)) {
+          setVerification('review');
+          return;
+        }
+        setOrder({ ...parsed, paymentMethod: serverOrder.paymentMethod === 'cod' ? 'cod' : 'prepaid', total: Number(serverOrder.total), amountPaid: Number(serverOrder.amountPaid) });
+        setVerification('confirmed');
+      } catch {
+        if (!cancelled) setVerification('unverified');
+      }
+    };
+    void verify();
+    return () => { cancelled = true; };
   }, []);
 
   const isCod = order?.paymentMethod === 'cod';
@@ -61,15 +84,13 @@ export default function OrderConfirmationPage() {
 
       <div className="fy-confirm-wrap">
         <section className="fy-confirm-hero">
-          <div className="fy-confirm-check"><Check size={34} strokeWidth={2.5} /></div>
-          <p className="fy-confirm-eyebrow">THANK YOU FOR SHOPPING WITH US</p>
-          <h1>Your order is confirmed!</h1>
-          <p className="fy-confirm-lead">
-            Your Viral Combos are one step closer to you. We’ve successfully verified your payment and confirmed your order.
-          </p>
+          {verification === 'confirmed' ? <div className="fy-confirm-check"><Check size={34} strokeWidth={2.5} /></div> : <div className="fy-confirm-check"><PackageCheck size={34} /></div>}
+          <p className="fy-confirm-eyebrow">ORDER STATUS</p>
+          <h1>{verification === 'confirmed' ? 'Your order is confirmed!' : verification === 'checking' ? 'Checking your order…' : verification === 'review' ? 'Payment received — order under review' : 'Check your order status'}</h1>
+          <p className="fy-confirm-lead">{verification === 'confirmed' ? 'We have verified your payment and confirmed your order.' : verification === 'review' ? 'Your payment is recorded, but the order requires support review. Do not pay again.' : verification === 'checking' ? 'Verifying your order securely…' : 'This link alone does not verify payment. Use Track Order with the mobile number used at checkout. If your bank was debited, do not pay again until support checks the status.'}</p>
           {orderNumber ? (
             <div className="fy-confirm-order-number">
-              <span>ORDER NUMBER</span>
+              <span>{verification === 'confirmed' || verification === 'review' ? 'ORDER NUMBER' : 'ORDER REFERENCE (UNVERIFIED)'}</span>
               <strong>{orderNumber}</strong>
             </div>
           ) : (
@@ -125,7 +146,7 @@ export default function OrderConfirmationPage() {
         {!order && orderNumber && (
           <section className="fy-confirm-card fy-confirm-fallback">
             <h2>Keep your order number handy</h2>
-            <p>Your payment was verified by checkout. This page was opened without the temporary order summary for this browser session, so item and address details aren’t available here.</p>
+            <p>Payment and the order status must be verified before an order is confirmed. The order summary is unavailable in this browser session.</p>
             <p>If you need help, contact Fashionyapa support and share your order number.</p>
           </section>
         )}

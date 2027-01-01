@@ -78,12 +78,14 @@ const statuses = [
   "cancelled",
   "refunded",
   "payment_pending",
+  "stock_review",
 ];
 
 function paymentGroup(order: Order): string {
   const payment = String(order.payment_status || '').toLowerCase();
   const status = String(order.status || '').toLowerCase();
   if (['cancelled', 'refunded'].includes(status) || payment === 'refunded') return 'closed';
+  if (status === 'stock_review') return 'review';
   if (['paid', 'advance_paid'].includes(payment)) return 'verified';
   if (payment.includes('failed') || status.includes('failed')) return 'failed';
   return 'pending';
@@ -366,7 +368,7 @@ export default function AdminOrdersPage() {
             </h2>
 
             <p className="admin-muted">
-              Click any order to view complete details. Pending and failed payments remain separate from verified orders.
+              Click any order to view complete details. Paid orders in stock review require stock to be replenished and status changed to confirmed before dispatch. Pending and failed payments remain separate.
             </p>
           </div>
 
@@ -387,6 +389,7 @@ export default function AdminOrdersPage() {
           <label htmlFor="payment-filter">Filter payment status</label>
           <select id="payment-filter" value={paymentFilter} onChange={(event) => setPaymentFilter(event.target.value)} className="admin-secondary">
             <option value="all">All ({orders.length})</option>
+            <option value="review">Paid — stock review ({paymentCount('review')})</option>
             <option value="verified">Verified ({paymentCount('verified')})</option>
             <option value="pending">Pending ({paymentCount('pending')})</option>
             <option value="failed">Failed ({paymentCount('failed')})</option>
@@ -962,18 +965,6 @@ export default function AdminOrdersPage() {
                     const status =
                       e.target
                         .value;
-
-                    setSelectedOrder(
-                      (
-                        old
-                      ) =>
-                        old
-                          ? {
-                              ...old,
-                              status,
-                            }
-                          : old
-                    );
 
                     update(
                       selectedOrder.id,

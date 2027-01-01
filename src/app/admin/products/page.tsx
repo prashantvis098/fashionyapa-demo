@@ -2,19 +2,13 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { firebaseAuth } from '@/lib/firebase/client';
 
 async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
-  if (!firebaseAuth) throw new Error("Firebase authentication is not configured in this environment.");
-  const user = firebaseAuth.currentUser;
-  const token = user ? await user.getIdToken() : null;
-
   return fetch(input, {
     ...init,
     cache: 'no-store',
     headers: {
       ...(init.headers || {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   });
 }
@@ -59,6 +53,7 @@ export default function AdminProductsPage() {
   const [images, setImages] = useState<string[]>([]);
   const [removedImages, setRemovedImages] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
+  const [originalStock, setOriginalStock] = useState(0);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -94,6 +89,7 @@ export default function AdminProductsPage() {
 
   function startEdit(product: Product) {
     setEditing(String(product.id));
+    setOriginalStock(Number(product.stock ?? 0));
     setForm({
       name: product.name || '',
       category: product.category || 'Viral Combos',
@@ -144,20 +140,21 @@ export default function AdminProductsPage() {
     // Copy the FileList immediately; the browser input is reset after selection.
     const files = Array.from(fileList);
 
-    const invalidFile = files.find((file) => !file.type.startsWith('image/'));
+    const invalidFile = files.find((file) => !['image/jpeg','image/png','image/webp','image/avif'].includes(file.type));
     if (invalidFile) {
-      setError(`${invalidFile.name} is not an image. Please select image files only.`);
+      setError(`${invalidFile.name} is not a supported image. Choose JPG, PNG, WebP or AVIF.`);
       if (pickerRef.current) pickerRef.current.value = '';
       return;
     }
 
-    const oversizedFile = files.find((file) => file.size > 8 * 1024 * 1024);
+    const oversizedFile = files.find((file) => file.size > 4 * 1024 * 1024);
     if (oversizedFile) {
-      setError(`${oversizedFile.name} is larger than 8 MB. Please choose a smaller image.`);
+      setError(`${oversizedFile.name} is larger than 4 MB. Please choose a smaller image.`);
       if (pickerRef.current) pickerRef.current.value = '';
       return;
     }
 
+    if (images.length + files.length > 20) { setError('A product can have at most 20 images.'); if (pickerRef.current) pickerRef.current.value = ''; return; }
     setUploading(true);
     setError('');
     setMessage('');
@@ -181,7 +178,8 @@ export default function AdminProductsPage() {
           body,
         });
 
-        const data = await response.json();
+        if (response.status === 413) throw new Error('Image is too large for upload. Choose a file under 4 MB.');
+        const data = await response.json().catch(()=>({}));
 
         if (!response.ok || !data.url) {
           throw new Error(data.error || `Could not upload ${file.name}.`);
@@ -243,6 +241,7 @@ export default function AdminProductsPage() {
       return;
     }
 
+    if (form.is_active && !(Number(price) > 0)) { setError('An active product requires a positive selling price.'); return; }
     if (price !== null && (!Number.isFinite(price) || price < 0)) {
       setError('Enter a valid selling price.');
       return;
@@ -265,15 +264,16 @@ export default function AdminProductsPage() {
         ? `/api/admin/products/${encodeURIComponent(editing)}`
         : '/api/admin/products';
 
+      const { stock: _formStock, ...fields } = form;
       const response = await apiFetch(url, {
         method: editing ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...form,
+          ...fields,
           price: price === null ? '' : String(price),
           compare_at_price:
             compareAtPrice === null ? '' : String(compareAtPrice),
-          stock,
+          ...(editing ? (stock === originalStock ? {} : { stock, expectedStock: originalStock }) : { stock }),
           images,
           image_url: images[0],
         }),
@@ -309,7 +309,7 @@ export default function AdminProductsPage() {
   }
 
   async function remove(id: string) {
-    if (!window.confirm('Delete this product? This cannot be undone.')) return;
+    if (!window.confirm('Archive this product? It will be hidden from the storefront and can be reactivated later.')) return;
 
     setError('');
     setMessage('');
@@ -322,15 +322,15 @@ export default function AdminProductsPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        setError(data.error || `Could not delete product (${response.status}).`);
+        setError(data.error || `Could not archive product (${response.status}).`);
         return;
       }
 
       if (editing === id) reset();
-      setMessage('Product deleted successfully.');
+      setMessage('Product archived successfully. Reactivate it by editing product visibility.');
       await load();
     } catch {
-      setError('Network error while deleting product.');
+      setError('Network error while archiving product.');
     }
   }
 
@@ -459,7 +459,7 @@ export default function AdminProductsPage() {
               />
 
               <p className="admin-muted" style={{ margin: 0 }}>
-                {images.length} image(s) added · Maximum 8 MB per image
+                {images.length} image(s) added · Maximum 4 MB per image
               </p>
 
               {uploading && (
@@ -698,7 +698,7 @@ export default function AdminProductsPage() {
                             className="admin-danger"
                             onClick={() => void remove(product.id)}
                           >
-                            Delete
+                            Archive
                           </button>
                         </div>
                       </td>

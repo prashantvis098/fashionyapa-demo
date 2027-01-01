@@ -5,7 +5,7 @@ import { requireAdmin } from "@/lib/firebase/admin-auth";
 
 export const runtime = "nodejs";
 
-const MAX_FILE_SIZE = 8 * 1024 * 1024;
+const MAX_FILE_SIZE = 4 * 1024 * 1024;
 
 const ALLOWED_TYPES = new Set([
   "image/jpeg",
@@ -89,7 +89,7 @@ export async function POST(request: Request) {
     if (file.size > MAX_FILE_SIZE) {
       return NextResponse.json(
         {
-          error: "Image must be 8 MB or smaller.",
+          error: "Image must be 4 MB or smaller.",
         },
         { status: 400 }
       );
@@ -103,6 +103,8 @@ export async function POST(request: Request) {
 
     const bytes = Buffer.from(await file.arrayBuffer());
 
+    const actualType = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? 'image/jpeg' : bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ? 'image/png' : bytes.toString('ascii',0,4) === 'RIFF' && bytes.toString('ascii',8,12) === 'WEBP' ? 'image/webp' : bytes.toString('ascii',4,8) === 'ftyp' && ['avif','avis'].includes(bytes.toString('ascii',8,12)) ? 'image/avif' : '';
+    if (actualType !== file.type) return NextResponse.json({ error: 'File contents are not a supported image.' }, { status: 400 });
     const result = await imagekit.upload({
       file: bytes,
       fileName,
@@ -138,9 +140,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          error instanceof Error
-            ? error.message
-            : "Image upload failed.",
+          "Image upload failed. Please try again.",
       },
       { status: 500 }
     );
