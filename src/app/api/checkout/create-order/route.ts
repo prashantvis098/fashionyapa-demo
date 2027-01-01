@@ -19,6 +19,9 @@ function canonicalPrice(product: FirebaseFirestore.DocumentData, id: string) {
 }
 
 export async function POST(request: Request) {
+  if (process.env.VERCEL_ENV === 'preview' && (process.env.PREVIEW_ENABLE_CHECKOUT !== 'true' || !process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_'))) {
+    return NextResponse.json({ error: 'This is a read-only preview. Real orders and payments are disabled.' }, { status: 403 });
+  }
   let orderRef: FirebaseFirestore.DocumentReference | undefined;
   let reservedByThisRequest = false;
   let productRefs: FirebaseFirestore.DocumentReference[] = [];
