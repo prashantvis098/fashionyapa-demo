@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { adminDb, adminAuth } from '@/lib/firebase/admin';
-import { getStorage } from 'firebase-admin/storage';
+import { adminDb } from '@/lib/firebase/admin';
 import { requireAdmin } from '@/lib/firebase/admin-auth';
 
 type Context = { params: Promise<{ id: string }> };
@@ -21,6 +20,7 @@ export async function PATCH(request: Request, { params }: Context) {
   if ('is_active' in body) {
     if (typeof body.is_active !== 'boolean') return NextResponse.json({ error: 'Invalid product visibility.' }, { status: 400 });
     update.is_active = body.is_active;
+    if (body.is_active) update.archived_at = null;
   }
   const validImage = (value: unknown) => typeof value === 'string' && value.length <= 2048 && (value.startsWith('https://') || /^\/images\/[a-zA-Z0-9_./% -]+$/.test(value));
   if ('images' in body) {
@@ -42,6 +42,7 @@ export async function PATCH(request: Request, { params }: Context) {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new Error('Product not found.');
       const previous = snap.data() || {};
+      if ('stock' in update && (!Number.isSafeInteger(body.expectedStock) || body.expectedStock !== Number(previous.stock ?? 0))) throw new Error('Stock changed since you opened this product. Reload it before changing stock.');
       const next = { ...previous, ...update };
       if (next.is_active && (!(Number(next.price) > 0) || !(Array.isArray(next.images) && next.images.length || next.image_url || next.image))) throw new Error('Active products need a valid price and image.');
       tx.update(ref, update);
@@ -51,6 +52,7 @@ export async function PATCH(request: Request, { params }: Context) {
   } catch (error) {
     console.error('Product update failed:', error);
     const message = error instanceof Error ? error.message : '';
+    if (message === 'Stock changed since you opened this product. Reload it before changing stock.') return NextResponse.json({ error: message }, { status: 409 });
     return NextResponse.json({ error: ['Product not found.', 'Active products need a valid price and image.'].includes(message) ? message : 'Could not update product.' }, { status: 400 });
   }
 }
@@ -62,26 +64,12 @@ export async function DELETE(request: Request, { params }: Context) {
     const ref = adminDb().collection('products').doc((await params).id);
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
-    const data = snap.data() || {};
-    const urls = Array.isArray(data.images) ? data.images : [data.image_url || data.image].filter(Boolean);
-    const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET;
-    if (bucketName) {
-      const bucket = getStorage(adminAuth().app).bucket(bucketName);
-      await Promise.all(urls.map(async (url: unknown) => {
-        if (typeof url !== 'string') return;
-        try {
-          const parsed = new URL(url);
-          const match = parsed.pathname.match(/\/o\/(.+)$/);
-          if (parsed.hostname === 'firebasestorage.googleapis.com' && match) {
-            const path = decodeURIComponent(match[1]);
-            if (path.startsWith('products/')) await bucket.file(path).delete({ ignoreNotFound: true });
-          }
-        } catch { /* keep deletion resilient for legacy/local image paths */ }
-      }));
-    }
-    await ref.delete();
-    return NextResponse.json({ ok: true });
+    // Archive instead of deleting records or photos needed by historic orders.
+    const now = new Date().toISOString();
+    await ref.update({ is_active: false, archived_at: now, archived_by: access.uid, updated_at: now });
+    return NextResponse.json({ ok: true, archived: true });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not delete product.' }, { status: 400 });
+    console.error('Product archive failed:', error);
+    return NextResponse.json({ error: 'Could not archive product.' }, { status: 500 });
   }
 }
