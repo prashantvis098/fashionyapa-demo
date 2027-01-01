@@ -5,13 +5,13 @@ import { activeHolds, availableStock } from '@/lib/payment-safety';
 const statuses = ['pending','confirmed','processing','shipped','delivered','cancelled','refunded','payment_pending','checkout_creation_failed','stock_review'];
 const fulfilment = ['confirmed','processing','shipped','delivered'];
 const paidStatuses = ['paid','advance_paid','captured','success','completed'];
-export async function PATCH(request:Request,{params}:{params:{id:string}}) {
+export async function PATCH(request:Request,{params}:{params:Promise<{id:string}>}) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return NextResponse.json({error:auth.error},{status:auth.status});
   const b = await request.json().catch(()=>null);
   if (!b || (b.status===undefined && b.tracking===undefined) || (b.status!==undefined && !statuses.includes(b.status))) return NextResponse.json({error:'Invalid order update.'},{status:400});
   const db = adminDb();
-  const ref = db.collection('orders').doc(params.id);
+  const ref = db.collection('orders').doc((await params).id);
   try {
     const now = new Date().toISOString();
     const update: Record<string,unknown> = {updated_at:now, updated_by:auth.uid};
