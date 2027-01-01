@@ -105,6 +105,7 @@ export async function POST(request: Request) {
       const shipping = subtotal >= 1999 ? 0 : 49;
       const total = subtotal + shipping;
       if (!Number.isSafeInteger(toPaise(total)) || toPaise(total) <= 0) throw new CheckoutError('Invalid order total.');
+      if (body.expectedTotal != null && (!Number.isFinite(Number(body.expectedTotal)) || toPaise(Number(body.expectedTotal)) !== toPaise(total))) throw new CheckoutError('The cart price has changed. Refresh your bag before paying.', 409, true);
       for (let i = 0; i < productRefs.length; i++) {
         holds[i][ref.id] = { quantity: resolved[i].quantity, expiresAt };
         tx.update(productRefs[i], { checkout_holds: holds[i] });
