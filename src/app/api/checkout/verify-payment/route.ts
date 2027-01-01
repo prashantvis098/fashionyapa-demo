@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import { adminDb } from '@/lib/firebase/admin';
+import { finalizeCapturedPayment } from '@/lib/payment-safety';
 
 type VerifyBody = {
   orderId?: string;
@@ -11,7 +12,7 @@ type VerifyBody = {
 };
 
 const safeEqualHex = (left: string, right: string) => {
-  if (!/^[a-f0-9]+$/i.test(left) || !/^[a-f0-9]+$/i.test(right)) return false;
+  if (!/^[a-f0-9]{64}$/i.test(left) || !/^[a-f0-9]{64}$/i.test(right)) return false;
   const a = Buffer.from(left, 'hex');
   const b = Buffer.from(right, 'hex');
   return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
@@ -67,7 +68,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Razorpay payment is linked to a different order.' }, { status: 400 });
     }
 
-    const expectedAmountPaise = Math.round(Number(order.amount_due_now) * 100);
+    const expectedAmountPaise = Math.round(Number(order.amount_due_now ?? order.total_amount) * 100);
     if (
       payment.currency !== 'INR' ||
       Number(payment.amount) !== expectedAmountPaise
@@ -82,69 +83,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await db.runTransaction(async (tx) => {
-      const freshSnap = await tx.get(orderRef);
-      if (!freshSnap.exists) throw new Error('Order not found during payment update.');
-      const freshOrder = freshSnap.data()!;
-
-      if (freshOrder.razorpay_order_id !== order.razorpay_order_id) {
-        throw new Error('Order/payment mismatch.');
-      }
-
-      if (['paid', 'advance_paid'].includes(String(freshOrder.payment_status))) {
-        return {
-          orderNumber: String(freshOrder.order_number ?? ''),
-          paymentStatus: String(freshOrder.payment_status),
-          amountPaid: Number(freshOrder.amount_paid ?? 0),
-        };
-      }
-
-      const items = (freshOrder.items || []) as Array<{ product_id?: string; quantity?: number }>;
-      const productRefs = items
-        .filter((item) => item.product_id)
-        .map((item) => db.collection('products').doc(String(item.product_id)));
-      const productSnaps = await Promise.all(productRefs.map((ref) => tx.get(ref)));
-      const paidAmount = Number(payment.amount) / 100;
-      const now = new Date().toISOString();
-      const paymentStatus = freshOrder.payment_method === 'cod' ? 'advance_paid' : 'paid';
-
-      tx.update(orderRef, {
-        razorpay_payment_id: paymentId,
-        payment_status: paymentStatus,
-        amount_paid: paidAmount,
-        amount_due: Math.max(0, Number(freshOrder.total_amount) - paidAmount),
-        status: 'confirmed',
-        paid_at: now,
-        updated_at: now,
-      });
-
-      let productIndex = 0;
-      items.forEach((item) => {
-        if (!item.product_id) return;
-        const productRef = productRefs[productIndex];
-        const productSnap = productSnaps[productIndex];
-        productIndex += 1;
-        if (productSnap?.exists) {
-          const currentStock = Number(productSnap.data()?.stock ?? 0);
-          tx.update(productRef, {
-            stock: Math.max(0, currentStock - Number(item.quantity ?? 0)),
-            updated_at: now,
-          });
-        }
-      });
-
-      return {
-        orderNumber: String(freshOrder.order_number ?? ''),
-        paymentStatus,
-        amountPaid: paidAmount,
-      };
-    });
+    const result = await finalizeCapturedPayment(orderId, payment);
 
     return NextResponse.json({
       verified: true,
       orderNumber: result.orderNumber,
       paymentStatus: result.paymentStatus,
       amountPaid: result.amountPaid,
+      status: result.status,
     });
   } catch (error) {
     console.error('Razorpay checkout payment verification failed:', error);
