@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { adminDb } from '@/lib/firebase/admin';
+import { finalizeCapturedPayment } from '@/lib/payment-safety';
 
 export async function POST(request: Request) {
   const raw = await request.text();
@@ -42,80 +43,13 @@ export async function POST(request: Request) {
     }
 
     const entity = event.payload?.payment?.entity;
-    const orderId = entity?.notes?.fashionyapa_order_id;
-
-    if (!orderId || !entity?.order_id || !entity?.id) {
-      return NextResponse.json({ received: true });
+    if (!entity?.order_id || !entity?.id || entity.status !== 'captured' || entity.currency !== 'INR') {
+      return NextResponse.json({ error: 'Invalid captured payment event.' }, { status: 400 });
     }
-
-    const db = adminDb();
-    const orderRef = db
-      .collection('orders')
-      .doc(String(orderId));
-
-    await db.runTransaction(async (tx) => {
-      const orderSnap = await tx.get(orderRef);
-
-      if (!orderSnap.exists) {
-        return;
-      }
-
-      const order = orderSnap.data()!;
-
-      if (
-        order.razorpay_order_id !== entity.order_id ||
-        ['paid', 'advance_paid'].includes(order.payment_status)
-      ) {
-        return;
-      }
-
-      const items = (order.items || []) as Array<{
-        product_id: string;
-        quantity: number;
-      }>;
-
-      const productRefs = items.map((item) =>
-        db.collection('products').doc(String(item.product_id))
-      );
-
-      // Read all product snapshots before transaction writes.
-      const productSnaps = await Promise.all(
-        productRefs.map((productRef) => tx.get(productRef))
-      );
-
-      const paidAmount = Number(entity.amount) / 100;
-      const now = new Date().toISOString();
-
-      tx.update(orderRef, {
-        razorpay_payment_id: entity.id,
-        payment_status:
-          order.payment_method === 'cod' ? 'advance_paid' : 'paid',
-        amount_paid: paidAmount,
-        amount_due: Math.max(
-          0,
-          Number(order.total_amount) - paidAmount
-        ),
-        status: 'confirmed',
-        paid_at: now,
-        updated_at: now,
-      });
-
-      items.forEach((item, index) => {
-        const productSnap = productSnaps[index];
-
-        if (productSnap.exists) {
-          tx.update(productRefs[index], {
-            stock: Math.max(
-              0,
-              Number(productSnap.data()?.stock || 0) -
-                Number(item.quantity)
-            ),
-            updated_at: now,
-          });
-        }
-      });
-    });
-
+    const orders = await adminDb().collection('orders').where('razorpay_order_id', '==', String(entity.order_id)).limit(2).get();
+    if (orders.empty) return NextResponse.json({ received: true });
+    if (orders.size !== 1) throw new Error('Razorpay order reference is not unique.');
+    await finalizeCapturedPayment(orders.docs[0].id, entity);
     return NextResponse.json({ received: true });
   } catch (error) {
     console.error('Razorpay webhook processing error:', error);
@@ -126,4 +60,3 @@ export async function POST(request: Request) {
     );
   }
 }
-
