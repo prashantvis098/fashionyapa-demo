@@ -12,6 +12,7 @@ export async function GET() {
     }
     const snap = await adminDb()
       .collection('products')
+      .where('is_active', '==', true)
       .get();
 
     const products = snap.docs
