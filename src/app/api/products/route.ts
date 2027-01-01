@@ -48,12 +48,18 @@ export async function GET() {
               : [];
 
         return {
-          ...data,
-          id,
-          image: mainImage,
-          images,
+          id, storefront_id: id,
+          name: String(data.name || ''),
+          slug: String(data.slug || ''),
+          subtitle: String(data.subtitle || ''),
+          description: String(data.description || ''),
+          category: String(data.category || ''),
+          tag: String(data.tag || ''),
+          image: mainImage, image_url: mainImage, images,
           price: data.price ?? null,
+          compare_at_price: data.compare_at_price ?? null,
           mrp: data.compare_at_price ?? null,
+          stock: data.stock ?? 0,
         };
       })
       .filter(Boolean);
