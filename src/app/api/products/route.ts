@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
+import { getPreviewCatalogue } from '@/lib/products';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export async function GET() {
   try {
+    if (process.env.VERCEL_ENV === 'preview' && !process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      return NextResponse.json({ products: await getPreviewCatalogue(), configured: true, readOnlyPreview: true }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     const snap = await adminDb()
       .collection('products')
       .get();
@@ -85,7 +89,7 @@ export async function GET() {
       {
         products: [],
         configured: false,
-        error: 'Check server terminal',
+        error: 'Catalogue is temporarily unavailable.',
       },
       {
         status: 500,
