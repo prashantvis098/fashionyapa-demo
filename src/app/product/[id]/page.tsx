@@ -78,17 +78,17 @@ const loadProduct = cache(async (id: string) => {
   return product;
 });
 
-export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
-  const product = await loadProduct(params.id);
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const product = await loadProduct((await params).id);
   if (!product) return { title: 'Product not found | Fashionyapa', robots: { index: false, follow: false } };
   const description = (product.description || product.subtitle || 'Shop this curated beauty combo at Fashionyapa.').replace(/\s+/g, ' ').slice(0, 158);
   const url = 'https://www.fashionyapa.com/product/' + product.id;
   return { title: product.name + ' | Fashionyapa', description, alternates: { canonical: url }, openGraph: { title: product.name + ' | Fashionyapa', description, url, images: product.image ? [product.image] : [] } };
 }
 
-export default async function ProductDetailPage({ params }: { params: { id: string } }) {
-  const productId = Number(params.id);
-  const product = await loadProduct(params.id);
+export default async function ProductDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const productId = Number((await params).id);
+  const product = await loadProduct((await params).id);
   if (!product) notFound();
 
   const hasPrice = typeof product.price === 'number' && Number.isFinite(product.price) && product.price > 0;
