@@ -8,7 +8,7 @@ type Body = { paymentId?: string };
 
 export async function POST(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const auth = await requireAdmin(request);
   if (!auth.ok) {
@@ -32,7 +32,7 @@ export async function POST(
     }
 
     const db = adminDb();
-    const orderRef = db.collection('orders').doc(params.id);
+    const orderRef = db.collection('orders').doc((await params).id);
     const orderSnap = await orderRef.get();
     if (!orderSnap.exists) {
       return NextResponse.json({ error: 'Fashionyapa order not found.' }, { status: 404 });
@@ -67,7 +67,7 @@ export async function POST(
       );
     }
 
-    const result = await finalizeCapturedPayment(params.id, payment, auth.uid);
+    const result = await finalizeCapturedPayment((await params).id, payment, auth.uid);
 
     return NextResponse.json({
       success: true,
