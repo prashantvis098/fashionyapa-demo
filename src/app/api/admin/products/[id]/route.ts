@@ -3,7 +3,7 @@ import { adminDb, adminAuth } from '@/lib/firebase/admin';
 import { getStorage } from 'firebase-admin/storage';
 import { requireAdmin } from '@/lib/firebase/admin-auth';
 
-type Context = { params: { id: string } };
+type Context = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: Request, { params }: Context) {
   const access = await requireAdmin(request);
@@ -37,7 +37,7 @@ export async function PATCH(request: Request, { params }: Context) {
   }
   if ('stock' in body) { const stock = Number(body.stock); if (!Number.isSafeInteger(stock) || stock < 0 || stock > 1000000) return NextResponse.json({ error: 'Stock must be a non-negative whole number.' }, { status: 400 }); update.stock = stock; }
   try {
-    const ref = adminDb().collection('products').doc(params.id);
+    const ref = adminDb().collection('products').doc((await params).id);
     await adminDb().runTransaction(async tx => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new Error('Product not found.');
@@ -59,7 +59,7 @@ export async function DELETE(request: Request, { params }: Context) {
   const access = await requireAdmin(request);
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
-    const ref = adminDb().collection('products').doc(params.id);
+    const ref = adminDb().collection('products').doc((await params).id);
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
     const data = snap.data() || {};
