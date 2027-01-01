@@ -9,24 +9,26 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
-import { products } from '@/lib/products';
+import { products, getPreviewCatalogue } from '@/lib/products';
+import { cache } from 'react';
+import type { Metadata } from 'next';
 import AddToCartButton from './product-actions';
 import ProductGallery from './product-gallery';
 import { adminDb } from '@/lib/firebase/admin';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ProductDetailPage({
-  params,
-}: {
-  params: { id: string };
-}) {
-  const { id } = params;
+const loadProduct = cache(async (id: string) => {
   const productId = Number(id);
+  if (!Number.isSafeInteger(productId) || productId <= 0) return undefined;
 
   let product: ((typeof products)[number] & { images?: string[]; stock?: number }) | undefined;
 
   try {
+    if (process.env.VERCEL_ENV === 'preview' && !process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      const catalogue = await getPreviewCatalogue();
+      return catalogue.find((item: { id: number }) => item.id === productId) as typeof product;
+    }
     const db = adminDb();
 
     const byId = await db.collection('products').doc(String(id)).get();
@@ -73,9 +75,21 @@ export default async function ProductDetailPage({
     console.error('Could not load product from Firestore:', error);
   }
 
-  if (!product) {
-    notFound();
-  }
+  return product;
+});
+
+export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
+  const product = await loadProduct(params.id);
+  if (!product) return { title: 'Product not found | Fashionyapa', robots: { index: false, follow: false } };
+  const description = (product.description || product.subtitle || 'Shop this curated beauty combo at Fashionyapa.').replace(/\s+/g, ' ').slice(0, 158);
+  const url = 'https://www.fashionyapa.com/product/' + product.id;
+  return { title: product.name + ' | Fashionyapa', description, alternates: { canonical: url }, openGraph: { title: product.name + ' | Fashionyapa', description, url, images: product.image ? [product.image] : [] } };
+}
+
+export default async function ProductDetailPage({ params }: { params: { id: string } }) {
+  const productId = Number(params.id);
+  const product = await loadProduct(params.id);
+  if (!product) notFound();
 
   const hasPrice = typeof product.price === 'number' && Number.isFinite(product.price) && product.price > 0;
   const removeStalePriceNote = (text: string) => hasPrice ? text.replace(/Final selling price awaiting confirmation\.?/gi, '').trim() : text;
